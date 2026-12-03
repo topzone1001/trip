@@ -107,14 +107,17 @@ var Trip = (function () {
     const slack = sch.flatMap((s, i) => bys[i] ? [new Date(bys[i]) - s.arrive] : []);
     return slack.length ? new Date(Math.floor((new Date(depart).getTime() + Math.min(...slack)) / 6e4) * 6e4) : null;
   }
+  const clamp = (v, max) => Math.min(max, Math.max(0, +v || 0));
+  const same = (a, b) => dist([a.lat, a.lon], [b.lat, b.lon]) < 0.03; // ห่างไม่ถึง 30 ม. ถือว่าที่เดียวกัน
   function cleanPlan(p) { // ลิงก์แผนมาจากคนอื่นได้ = ข้อมูลไม่น่าเชื่อถือ
     const when = t => /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t) ? t : '';
     const place = s => {
       const lat = parseFloat(s.lat), lon = parseFloat(s.lon);
       if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('พิกัดไม่ถูกต้อง');
-      return { name: String(s.name), lat, lon, stay: Math.max(0, +s.stay || 0), by: when(s.by) };
+      return { name: String(s.name), lat, lon, stay: clamp(s.stay, 72), by: when(s.by) };
     };
-    return { origin: p.origin ? place(p.origin) : null, stops: (p.stops || []).map(place), depart: when(p.depart), buf: p.buf >= 0 ? +p.buf : 10 };
+    return { origin: p.origin ? place(p.origin) : null, stops: (p.stops || []).map(place).filter((s, i, a) => !i || !same(s, a[i - 1])), // ที่เดิมติดกัน = กดซ้ำ
+      depart: when(p.depart), buf: p.buf >= 0 ? clamp(p.buf, 200) : 10 };
   }
   function nearest(pts, p) { let d = Infinity, i = 0; pts.forEach((q, k) => { const x = dist(q, p); if (x < d) { d = x; i = k; } }); return { i, d }; }
   // แทรกจุดแวะให้อยู่ถูกลำดับบนเส้นทาง แต่ไม่เลยปลายทางสุดท้าย
@@ -123,6 +126,57 @@ var Trip = (function () {
     const k = stops.findIndex(s => nearest(pts, [s.lat, s.lon]).i >= at);
     return k < 0 ? Math.max(0, stops.length - 1) : k;
   }
-  return { CFG, CLASSES, dist, decode, cumKm, chunk, classify, condition, curvyRanges, merge, slice, analyse, schedule, latestDepart, cleanPlan, nearest, insertAt };
+  // ---------- ทีละขั้นแบบ GPS ----------
+  // จุดเลี้ยวจาก Valhalla → [{t ชนิด, n ชื่อถนน, leg, a,b ช่วง กม., s วินาที, to ป้ายไปทาง, ex เลขทางออก}]
+  function steps(legs, shapes) {
+    const out = []; let base = 0;
+    legs.forEach((l, leg) => {
+      const cum = cumKm(shapes[leg]), txt = (m, k) => ((m.sign || {})[k] || []).map(x => x.text);
+      (l.maneuvers || []).forEach(m => out.push({ t: m.type, n: m.begin_street_names || m.street_names || [], leg, a: base + cum[m.begin_shape_index], b: base + cum[m.end_shape_index], s: m.time, to: txt(m, 'exit_toward_elements'), ex: txt(m, 'exit_number_elements').join(), rb: m.type === 26 ? m.roundabout_exit_count || 0 : 0 }));
+      base += cum[cum.length - 1];
+    });
+    return out;
+  }
+  // ชนิดจุดเลี้ยว → [คำไทย, องศาลูกศร] · ตัวเลขชนิดตามเอกสาร Valhalla
+  const TURN = { 1: ['เริ่มเดินทาง', 0], 2: ['เริ่มเดินทาง', 0], 3: ['เริ่มเดินทาง', 0], 7: ['ตรงไป', 0], 8: ['ตรงไป', 0], 9: ['เบี่ยงขวา', 45], 10: ['เลี้ยวขวา', 90], 11: ['เลี้ยวขวาหักศอก', 135], 12: ['กลับรถทางขวา', 180], 13: ['กลับรถทางซ้าย', -180], 14: ['เลี้ยวซ้ายหักศอก', -135], 15: ['เลี้ยวซ้าย', -90], 16: ['เบี่ยงซ้าย', -45], 17: ['ตรงขึ้นทางเชื่อม', 0], 18: ['ชิดขวาเข้าทางเชื่อม', 45], 19: ['ชิดซ้ายเข้าทางเชื่อม', -45], 20: ['ออกทางขวา', 45], 21: ['ออกทางซ้าย', -45], 22: ['ตรงไปที่ทางแยก', 0], 23: ['ชิดขวาที่ทางแยก', 45], 24: ['ชิดซ้ายที่ทางแยก', -45], 25: ['รวมเข้าถนน', 0], 26: ['เข้าวงเวียน', 'o'], 27: ['ออกจากวงเวียน', 45], 28: ['ขึ้นเรือ/แพ', 'f'], 29: ['ลงจากเรือ/แพ', 'f'], 37: ['รวมเข้าทางขวา', 45], 38: ['รวมเข้าทางซ้าย', -45] };
+  const turn = (s, stop) => s.t >= 4 && s.t <= 6 ? ['ถึง ' + stop + (s.t === 5 ? ' (อยู่ขวามือ)' : s.t === 6 ? ' (อยู่ซ้ายมือ)' : ''), 'x'] : TURN[s.t] || ['ไปต่อ', 0];
+  // ขั้นนี้วิ่งบนถนนชนิดไหน ผ่านถนนอะไรบ้าง มีอะไรต้องระวัง · f = ปรับ กม. ของเส้นทางให้ตรงกับผลวิเคราะห์
+  function stepInfo(an, edges, s, f = 1) {
+    const a = s.a * f, b = s.b * f, over = x => Math.min(b, x.b) - Math.max(a, x.a), km = {}, via = {};
+    edges.forEach(e => { const d = over(e); if (d <= 0 || !e.cls) return; km[e.cls] = (km[e.cls] || 0) + d; (e.names || []).slice(0, 1).forEach(n => { via[n] = (via[n] || 0) + d; }); });
+    return { cls: Object.keys(km).sort((x, y) => km[y] - km[x])[0], via: Object.keys(via).filter(n => via[n] >= 0.3 && !s.n.includes(n)), warn: [...new Set(an.warn.filter(w => over(w) > 0.1).map(w => w.type))] };
+  }
+  // ตำแหน่งจริง → กม. บนเส้นทาง · เริ่มดูใกล้จุดล่าสุดก่อน กันสลับขาไปกับขากลับบนถนนเดียวกัน
+  function project(pts, cum, p, last) {
+    const scan = (lo, hi) => {
+      let d = Infinity, km = 0; const c = Math.cos(p[0] * R);
+      for (let i = 1; i < pts.length; i++) {
+        if (cum[i] < lo || cum[i - 1] > hi) continue;
+        const a = pts[i - 1], x = (pts[i][1] - a[1]) * c, y = pts[i][0] - a[0], u = (p[1] - a[1]) * c, v = p[0] - a[0], q = x * x + y * y;
+        const t = q ? Math.max(0, Math.min(1, (u * x + v * y) / q)) : 0, e = Math.hypot(u - t * x, v - t * y) * R * 6371;
+        if (e < d) { d = e; km = cum[i - 1] + t * (cum[i] - cum[i - 1]); }
+      }
+      return { d, km };
+    };
+    if (last != null) { const near = scan(last - 0.5, last + 5); if (near.d <= 0.15) return near; }
+    return scan(-1, Infinity);
+  }
+  // อยู่ขั้นไหน เลี้ยวถัดไปอีกกี่ กม. และเหลือเท่าไรถึงจุดแวะถัดไป (วินาทีก่อนเผื่อรถติด)
+  function navAt(st, km) {
+    let k = 0; st.forEach((s, i) => { if (s.a <= km + 0.005 && !(s.t >= 4 && s.t <= 6 && i < st.length - 1)) k = i; });
+    const cur = st[k], leg = st.filter(s => s.leg === cur.leg), end = leg[leg.length - 1].b;
+    const left = cur.b > cur.a ? Math.max(0, Math.min(1, (cur.b - km) / (cur.b - cur.a))) : 0;
+    return { k, next: Math.min(k + 1, st.length - 1), km: Math.max(0, (st[k + 1] || cur).a - km), legKm: Math.max(0, end - km), sec: cur.s * left + leg.filter(s => st.indexOf(s) > k).reduce((t, s) => t + s.s, 0), leg: cur.leg, done: k === st.length - 1 };
+  }
+  // ควรพูดอะไรตอนนี้ (m จำว่าพูดถึงไหนแล้ว) → 'arrive' ถึงจุดแวะ · 'road' เข้าถนนใหม่ · 'soon' ใกล้เลี้ยว (1 กม. / 200 ม.) · null
+  function cue(m, n) {
+    const z = n.km <= 0.2 ? 2 : n.km <= 1 ? 1 : 0;
+    if (n.legKm < 0.05 && m.arr !== n.leg) { m.arr = n.leg; m.k = n.k; m.z = 2; return 'arrive'; }
+    if (n.done || m.arr === n.leg) return null;
+    if (n.k !== m.k) { m.k = n.k; m.z = z; return 'road'; }
+    if (z > m.z) { m.z = z; return 'soon'; }
+    return null;
+  }
+  return { same, cue, clamp, steps, turn, stepInfo, project, navAt, CFG, CLASSES, dist, decode, cumKm, chunk, classify, condition, curvyRanges, merge, slice, analyse, schedule, latestDepart, cleanPlan, nearest, insertAt };
 })();
 if (typeof module !== 'undefined') module.exports = Trip;
