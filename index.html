@@ -6,7 +6,7 @@
 <title>แผนเที่ยว</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23006241'/%3E%3Cpath d='M16 26V13m0 0l-6 6m6-6l6 6' transform='translate(0 -4)' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'"><!-- ไม่ให้ฟอนต์ช้า/โหลดไม่ได้ ทำทั้งเว็บค้าง ใช้ฟอนต์เครื่องไปก่อน -->
 <style>
 /* โทนป้ายทางหลวง: เขียวป้าย ขาว และโล่เลขทางหลวง */
 :root{--bg:#edf2f0;--card:#fff;--ink:#12231c;--mut:#566860;--line:#d6dfda;--acc:#006241;--acc2:#e0efe8;--warn:#9a4b00;--bad:#b3261e;--mh:0px}
@@ -23,7 +23,7 @@ button:disabled{opacity:.5;cursor:default}button.s{padding:2px 10px;min-height:3
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f2a600;outline-offset:1px}
 input,select{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;min-height:42px}
 #q{min-height:48px;padding-left:14px}#as{min-height:48px}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:0}.th{width:56px;height:56px;object-fit:contain;border-radius:8px;background:#fff;flex:none}
 .sugg{position:relative}.sugg ul{position:absolute;z-index:1200;left:0;right:0;top:100%;margin:4px 0;padding:4px;list-style:none;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px #0c2a1e2e;max-height:320px;overflow:auto}
 .sugg li button{display:block;width:100%;text-align:left;border:0;border-radius:8px}.sugg li button:hover{background:var(--acc2)}.sugg li small{color:var(--mut);display:block;font-weight:400}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin-top:10px}
@@ -52,7 +52,8 @@ input,select{border:1px solid var(--line);border-radius:10px;padding:8px 10px;ba
 .sign{position:absolute;z-index:1000;left:12px;right:12px;top:12px;max-width:520px;margin:auto;background:var(--acc);color:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 6px 20px #0005;outline:2px solid #fff;outline-offset:-6px}.sign[hidden]{display:none}
 .sign .top{display:flex;gap:12px;align-items:center}.sign .big{width:52px;height:52px;flex:none}.sign .d{font-size:27px;font-weight:700;line-height:1.15}.sign .t{font-size:17px;font-weight:500;line-height:1.35}.sign .f{margin-top:7px;padding-top:6px;border-top:1px solid #ffffff55;font-size:14.5px}.sign.off{background:var(--bad)}
 .sign.peek{background:var(--ink)}.sign.peek .s{flex:none;color:var(--ink);align-self:flex-start;min-height:44px}.steps li.pk{box-shadow:inset 0 0 0 2px var(--acc)}
-#north{position:absolute;z-index:1000;right:10px;bottom:104px;width:46px;height:46px;min-height:0;padding:0;border-radius:50%;background:#fff;box-shadow:0 3px 12px #0004;display:grid;place-items:center}#north[hidden]{display:none}
+#north{position:absolute;z-index:1000;right:10px;bottom:104px;width:46px;height:46px;min-height:0;padding:0;border-radius:50%;background:#fff;box-shadow:0 3px 12px #0004;display:grid;place-items:center}#north[hidden]{display:none}#full{position:absolute;z-index:1000;right:10px;bottom:156px;width:46px;height:46px;min-height:0;padding:0;border-radius:8px;background:#fff;box-shadow:0 3px 12px #0004;display:grid;place-items:center}body.full{grid-template-columns:1fr}body.full #panel{display:none}body.full #map{height:100dvh;width:100%}
+#spd{position:absolute;z-index:1000;left:12px;bottom:136px;width:64px;height:64px;border-radius:50%;background:#fff;border:3px solid #1d2420;box-shadow:0 3px 12px #0004;display:grid;place-content:center;text-align:center;line-height:1}#spd[hidden]{display:none}#spd b{font-size:24px}#spd small{display:block;font-size:10px;color:#566860}
 #go,#back{position:absolute;z-index:1000;left:12px;bottom:24px;min-height:48px;box-shadow:0 3px 12px #0004}#back{bottom:80px}
 .when{display:flex;align-items:center;gap:8px;text-align:left;font-weight:500}.when svg{width:19px;height:19px;flex:none;color:var(--acc)}.when.none{color:var(--mut);font-weight:400}
 #cal .head{display:flex;align-items:center;justify-content:space-between}#cal .head b{font-size:18px}#cal .head button{width:44px;margin:0;font-size:20px;padding:0}
@@ -66,7 +67,7 @@ a{color:var(--acc)}
 </style>
 </head>
 <body>
-<div id="map"><div class="sign" id="sign" role="status" hidden></div><button id="back" data-act="back" hidden>กลับมาที่ฉัน</button><button id="north" data-act="north" hidden aria-label="หันทิศเหนือขึ้นบน" title="หันทิศเหนือขึ้นบน"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 2l5 10H7z" fill="#b3261e"/><path d="M12 22l5-10H7z" fill="#9aa"/><text x="12" y="11" font-size="6" text-anchor="middle" fill="#fff" font-weight="700">N</text></svg></button><button class="p" id="go" data-act="track" hidden></button></div>
+<div id="map"><div class="sign" id="sign" role="status" hidden></div><button id="back" data-act="back" hidden>กลับมาที่ฉัน</button><button id="north" data-act="north" hidden aria-label="หันทิศเหนือขึ้นบน" title="หันทิศเหนือขึ้นบน"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 2l5 10H7z" fill="#b3261e"/><path d="M12 22l5-10H7z" fill="#9aa"/><text x="12" y="11" font-size="6" text-anchor="middle" fill="#fff" font-weight="700">N</text></svg></button><button id="full" data-act="full" aria-label="แผนที่เต็มจอ" title="แผนที่เต็มจอ" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1d2420" stroke-width="2.4"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><div id="spd" hidden aria-live="off"></div><button class="p" id="go" data-act="track" hidden></button></div>
 <main id="panel">
   <h1>แผนเที่ยว</h1><p id="sum"></p>
   <div id="bar"><div class="tabs" role="tablist"><button role="tab" data-act="tab" data-k="plan">แผน</button><button role="tab" data-act="tab" data-k="routes">เส้นทาง</button><button role="tab" data-act="tab" data-k="steps">ทีละขั้น</button><button role="tab" data-act="tab" data-k="near">ใกล้ๆ</button></div>
@@ -95,7 +96,7 @@ a{color:var(--acc)}
   <section data-tab="near">
   <h2>หาของใกล้ๆ</h2>
   <label>ใกล้<br><select id="near" style="width:100%"></select></label>
-  <label id="spanL">ค้นตามเส้นทางไปข้างหน้า<br><select id="span" style="width:100%"><option value="50">50 กม.</option><option value="100" selected>100 กม. (เร็ว)</option><option value="200">200 กม.</option><option value="0">ทั้งเส้นทาง (ช้า)</option></select></label>
+  <label id="spanL">ค้นตามเส้นทางไปข้างหน้า<br><select id="span" style="width:100%"><option value="50" selected>50 กม. (เร็ว)</option><option value="100">100 กม.</option><option value="200">200 กม.</option><option value="0">ทั้งเส้นทาง (ช้า)</option></select></label>
   <div class="row" style="margin-top:8px"><button class="grow" data-act="poi" data-k="food">ร้านอาหาร</button><button class="grow" data-act="poi" data-k="fuel">ปั๊มน้ำมัน</button><button class="grow" data-act="poi" data-k="see">ที่เที่ยว</button></div>
   <div id="pois"></div></section>
 </main>
@@ -469,14 +470,18 @@ async function loadWays(id) {
 const KINDS = { food: ['ร้านอาหาร', ['amenity:restaurant', 'amenity:cafe', 'amenity:fast_food', 'amenity:food_court'], '#a8327a'], fuel: ['ปั๊มน้ำมัน', ['amenity:fuel'], '#b3261e'], see: ['ที่เที่ยว', ['tourism:attraction', 'tourism:viewpoint', 'tourism:museum', 'tourism:zoo', 'tourism:theme_park', 'waterway:waterfall', 'natural:beach', 'leisure:nature_reserve', 'boundary:national_park'], '#007d68'] };
 let pn = 0; const poiCache = new Map(); // กดหลายปุ่มติดกัน ใช้ผลของปุ่มล่าสุดเท่านั้น · สลับกลับมาไม่ต้องโหลดซ้ำ
 const OVERPASSES = [OVERPASS, 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']; // ตัวหลักเต็มบ่อย ใช้ตัวสำรองต่อ
+const HAS = { convenience: 'ร้านสะดวกซื้อ', restaurant: 'ร้านอาหาร', fast_food: 'ร้านอาหาร', cafe: 'ร้านกาแฟ' };
 async function overpassPois(tags, line, c, km) { // คืน feature แบบเดียวกับ Photon · null = ทุกเซิร์ฟเวอร์ไม่ตอบ
   let pts = [c];
   if (line) { const cum = Trip.cumKm(line), tot = cum[cum.length - 1], gap = Math.max(1, tot / 400); pts = []; for (let d = 0, i = 0; d <= tot + gap; d += gap) { while (i < cum.length - 1 && cum[i] < d) i++; pts.push(line[i]); } } // จุดตามทางห่างกัน ≥1 กม. ไม่เกิน 400 จุด
   const at = `around:${Math.round(km * 1000)},${pts.map(p => p[0].toFixed(5) + ',' + p[1].toFixed(5)).join(',')}`;
-  const data = `[out:json][timeout:30];(${tags.map(t => { const [k, v] = t.split(':'); return `nwr(${at})["${k}"="${v}"];`; }).join('')});out center tags;`;
+  const fuel = tags[0] === 'amenity:fuel'; // ปั๊ม: ขอร้าน/ห้องน้ำที่อยู่ในปั๊ม (ห่างไม่เกิน 80 ม.) มาในคำขอเดียวกัน
+  const data = `[out:json][timeout:30];(${tags.map(t => { const [k, v] = t.split(':'); return `nwr(${at})["${k}"="${v}"];`; }).join('')})${fuel ? '->.f;.f out center tags;(nwr(around.f:80)["shop"="convenience"];nwr(around.f:80)["amenity"~"^(restaurant|fast_food|cafe|toilets|atm)$"];);' : ';'}out center tags;`;
   for (const s of OVERPASSES) try {
     const j = await getJson(s, { method: 'POST', body: new URLSearchParams({ data }) });
-    return j.elements.map(e => ({ properties: { name: e.tags.name || e.tags['name:th'] || e.tags['name:en'], osm_type: e.type, osm_id: e.id }, geometry: { coordinates: [e.lon ?? e.center.lon, e.lat ?? e.center.lat] } }));
+    const ll = e => [e.lat ?? e.center.lat, e.lon ?? e.center.lon], inside = j.elements.filter(e => e.tags.amenity !== 'fuel');
+    return j.elements.filter(e => !fuel || e.tags.amenity === 'fuel').map(e => ({ properties: { name: e.tags.name || e.tags['name:th'] || e.tags['name:en'], osm_type: e.type, osm_id: e.id, tags: e.tags,
+      has: fuel && [...new Set((e.tags.toilets === 'yes' ? ['ห้องน้ำ'] : []).concat(inside.filter(x => Trip.dist(ll(e), ll(x)) <= 0.08).map(x => x.tags.amenity === 'toilets' ? 'ห้องน้ำ' : x.tags.amenity === 'atm' ? 'ATM' : x.tags.brand || x.tags.name || HAS[x.tags.shop || x.tags.amenity])))] }, geometry: { coordinates: ll(e).reverse() } }));
   } catch (e) { }
   return null;
 }
@@ -512,16 +517,29 @@ async function findPois(kind) {
   }
   const cum = along && Trip.cumKm(along);
   pois = [...found.values()].filter(f => f.properties.name || kind === 'fuel').map(f => {
-    const p = { ...toP(f), stay: kind === 'fuel' ? 0.25 : 1 }; p.name = p.name || 'ปั๊มน้ำมัน (ไม่ระบุชื่อ)';
+    const p = { ...toP(f), stay: kind === 'fuel' ? 0.25 : 1, t: f.properties.tags || {}, has: f.properties.has }; p.name = p.name || 'ปั๊มน้ำมัน (ไม่ระบุชื่อ)';
     if (along) { const n = Trip.nearest(along, [p.lat, p.lon]); p.d = n.d; p.at = off + cum[n.i]; } else p.d = Trip.dist(centers[0], [p.lat, p.lon]);
     return p;
   }).filter(p => !along || p.d <= lim).sort((a, b) => a.d - b.d).slice(0, along ? 1000 : 200); // เมืองใหญ่เจอเกินพัน เก็บที่ชิดทางสุดให้กระจายทั้งช่วง ไม่ใช่แค่ต้นทาง
   if (along) pois.sort((a, b) => a.at - b.at);
   msg(fail ? `บางจุดค้นไม่สำเร็จ ${fail} กดอีกครั้งเพื่อหาเพิ่ม` : '');
   const c = centers[Math.floor(centers.length / 2)];
-  $('pois').innerHTML = `<p class="mut">พบ${label} ${pois.length} แห่ง${along ? ` ช่วง กม. ${km(off)}–${km(off + cum[cum.length - 1])} ห่างเส้นทางไม่เกิน ${lim} กม.` : (pois.length >= 200 ? ' (200 แห่งที่ใกล้สุด)' : ' ในรัศมี 10 กม.')} · ${kind === 'fuel' ? '<b class="w">ช่วงที่ไม่ขึ้น ไม่ได้แปลว่าไม่มีปั๊ม</b>' : 'ข้อมูลไทยไม่ครบ'} <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(label)}/@${c[0]},${c[1]},12z">ดูใน Google Maps</a></p><ul class="list card">${pois.map((p, i) => `<li class="row"><span class="grow"><button class="lnk" data-act="see" data-i="${i}">${esc(p.name)}</button><br><span class="mut num">${along ? `กม. ${km(p.at)} · ห่างทาง ${km(p.d)} กม.` : `ห่าง ${km(p.d)} กม.`}</span></span><a target="_blank" rel="noopener" href="${gSearch(p)}">รีวิว</a><button class="s" data-act="add" data-i="${i}">แวะ</button></li>`).join('') || '<li>ไม่พบในข้อมูล OSM</li>'}</ul>`;
-  syncAdd(); gPoi.clearLayers(); pois.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(esc(p.name)).addTo(gPoi));
+  $('pois').innerHTML = `<p class="mut">พบ${label} ${pois.length} แห่ง${along ? ` ช่วง กม. ${km(off)}–${km(off + cum[cum.length - 1])} ห่างเส้นทางไม่เกิน ${lim} กม.` : (pois.length >= 200 ? ' (200 แห่งที่ใกล้สุด)' : ' ในรัศมี 10 กม.')} · ${kind === 'fuel' ? '<b class="w">ช่วงที่ไม่ขึ้น ไม่ได้แปลว่าไม่มีปั๊ม</b>' : 'ข้อมูลไทยไม่ครบ'} <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(label)}/@${c[0]},${c[1]},12z">ดูใน Google Maps</a></p><ul class="list card">${pois.map((p, i) => `<li class="row" data-p="${i}"><span class="grow"><button class="lnk" data-act="see" data-i="${i}">${esc(p.name)}</button><br><span class="mut num">${along ? `กม. ${km(p.at)} · ห่างทาง ${km(p.d)} กม.` : `ห่าง ${km(p.d)} กม.`}</span>${p.has ? `<br><span class="${p.has.length ? '' : 'mut'}" style="font-size:13.5px">${p.has.length ? 'ในปั๊ม: ' + esc(p.has.join(' · ')) : 'ไม่มีข้อมูลร้านในปั๊ม'}</span>` : ''}</span><a target="_blank" rel="noopener" href="${gSearch(p)}">ดูรูป รีวิว</a><button class="s" data-act="add" data-i="${i}">แวะ</button></li>`).join('') || '<li>ไม่พบในข้อมูล OSM</li>'}</ul>`;
+  syncAdd(); pics(id); gPoi.clearLayers(); pois.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(esc(p.name)).addTo(gPoi));
   if (pois.length && watch === null) map.fitBounds(gPoi.getBounds(), { padding: [30, 30], maxZoom: 15 }); // ให้เห็นจุดที่เจอทุกจุด · กำลังนำทางอยู่ไม่ขยับแผนที่
+}
+// รูปฟรีมีน้อยมาก (ร้านอาหารแทบ 0%): ใช้เท่าที่มีจากแผนที่ หรือรูป/โลโก้แบรนด์จาก Wikidata ที่เหลือกด "ดูรูป รีวิว" ไป Google Maps
+const commons = f => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(f.replace(/^File:/, '')) + '?width=160';
+async function pics(id) {
+  const src = new Map(), qs = {};
+  pois.forEach((p, i) => { const t = p.t; if (/^https:.*\.(jpe?g|png|webp)$/i.test(t.image || '')) src.set(i, t.image); else if (/^File:/.test(t.wikimedia_commons || '')) src.set(i, commons(t.wikimedia_commons)); else { const q = t.wikidata || t['brand:wikidata']; if (/^Q\d+$/.test(q || '')) (qs[q] = qs[q] || []).push(i); } });
+  const ids = Object.keys(qs);
+  for (let k = 0; k < ids.length && id === pn; k += 50) try {
+    const j = await getJson(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=claims&ids=${ids.slice(k, k + 50).join('|')}`);
+    for (const [q, e] of Object.entries(j.entities)) { const c = e.claims || {}, v = ((c.P18 || c.P154 || [])[0] || {}).mainsnak?.datavalue?.value; if (v && qs[q]) qs[q].forEach(i => src.set(i, commons(v))); } // P18 รูป · P154 โลโก้
+  } catch (e) { }
+  if (id !== pn) return;
+  src.forEach((u, i) => { const li = document.querySelector(`#pois [data-p="${i}"]`); if (li) li.insertAdjacentHTML('afterbegin', `<img class="th" loading="lazy" alt="" src="${esc(u)}" onerror="this.remove()">`); });
 }
 const inPlan = p => plan.stops.some(s => Trip.same(s, p));
 const syncAdd = () => document.querySelectorAll('[data-act=add]').forEach(b => { const on = inPlan(pois[b.dataset.i]); b.disabled = on; b.textContent = on ? 'อยู่ในแผน' : 'แวะ'; });
@@ -671,6 +689,7 @@ function setWhen(v) { if (calI < 0) plan.depart = v; else plan.stops[calI].by = 
 let follow = true;
 function free() { if (watch === null) return; follow = false; $('back').hidden = false; clearTimeout(backT); backT = setTimeout(ACT.back, 15000); } // ดูที่อื่นได้ 15 วิ แล้วกลับมาตามรถเอง
 map.on('dragstart', free);
+const FULL = $('full').innerHTML; // ไอคอนขยาย เก็บไว้สลับกลับ
 let pinch = false; // ตามรถอยู่: สองนิ้วซูม/หมุนรอบกลางจอ (= ตำแหน่งฉัน) เส้นทางไม่เลื่อนหนี ไม่ต้องปล่อยการตาม · ไม่ได้ตาม: ซูมตรงนิ้วตามปกติ
 document.addEventListener('touchstart', e => { if (e.touches.length < 2) return; pinch = true; const c = watch !== null && follow; map.options.touchZoom = c ? 'center' : true; if (!c) free(); }, { capture: true, passive: true }); // capture = ตั้งค่าก่อน Leaflet อ่าน
 document.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = false; }, { passive: true });
@@ -729,7 +748,7 @@ async function startGate() {
   askGps();
 }
 
-let watch = null, dot, ring, lock = null;
+let watch = null, dot, ring, lock = null, lastFix = null; // lastFix = ตำแหน่งก่อนหน้า ใช้คิดความเร็วเมื่อเครื่องไม่บอก
 async function keepOn() { // กันจอดับ · ระบบปล่อยเองเมื่อสลับแอป จึงขอใหม่ตอนกลับมา
   if (watch === null || lock || document.hidden) return;
   try {
@@ -740,13 +759,17 @@ async function keepOn() { // กันจอดับ · ระบบปล่�
 }
 document.addEventListener('visibilitychange', keepOn);
 function track() {
-  if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; clearTimeout(backT); peek = -1; if (tts) tts.cancel(); if (lock) lock.release(); $('track').textContent = 'ติดตามตำแหน่ง'; $('sign').hidden = $('back').hidden = true; document.body.classList.remove('nav'); map.invalidateSize(); routes.forEach(r => { r.at = null; }); marked = -1; renderSteps(); msg(''); return; }
+  if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; clearTimeout(backT); peek = -1; if (tts) tts.cancel(); if (lock) lock.release(); $('track').textContent = 'ติดตามตำแหน่ง'; $('sign').hidden = $('back').hidden = $('spd').hidden = true; lastFix = null; document.body.classList.remove('nav'); map.invalidateSize(); routes.forEach(r => { r.at = null; }); marked = -1; renderSteps(); msg(''); return; }
   let first = true; follow = true; heard = {}; peek = -1; $('sign').hidden = true; if (routes[sel]) say('เริ่มเดินทาง'); // พูดตอนกดปุ่ม ไม่งั้นมือถือไม่ยอมให้มีเสียง
   $('track').textContent = 'หยุดติดตาม';
   watch = navigator.geolocation.watchPosition(p => {
     me = { name: 'ตำแหน่งฉัน', lat: p.coords.latitude, lon: p.coords.longitude }; const ll = [me.lat, me.lon];
     if (!dot) { ring = L.circle(ll, { radius: 10, weight: 1, color: '#257de0' }).addTo(map); dot = L.marker(ll, { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [40, 40], html: '<svg viewBox="0 0 40 40" width="40" height="40" style="display:block;filter:drop-shadow(0 1px 3px #0008)"><path d="M20 3l13 32-13-7-13 7z" fill="#257de0" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>' }) }).addTo(map); }
     dot.setLatLng(ll); ring.setLatLng(ll).setRadius(p.coords.accuracy);
+    const sp = p.coords.speed, dt = lastFix && (p.timestamp - lastFix.t) / 3600000; // ความเร็วจาก GPS · บางเครื่องไม่บอก คิดจากระยะ÷เวลาเอง (GPS แม่นไม่ถึง 50 ม. ไม่คิด)
+    const v = sp !== null && sp >= 0 ? sp * 3.6 : dt >= 1 / 3600 && p.coords.accuracy < 50 ? Trip.dist(lastFix.ll, ll) / dt : undefined; // ห่างกันไม่ถึง 1 วิ คิดไม่ได้ ใช้ค่าเดิม
+    if (!lastFix || dt >= 1 / 3600) lastFix = { ll, t: p.timestamp };
+    $('spd').hidden = false; if (v !== undefined || $('spd').innerHTML === '') $('spd').innerHTML = `<b class="num">${v === undefined || v > 300 ? '–' : Math.round(v)}</b><small>กม./ชม.</small>`;
     const on = nav(ll, p.coords.accuracy); if (first) map.invalidateSize();
     const r = routes[sel], h = p.coords.heading, deg = h >= 0 && h !== null && p.coords.speed !== 0 ? h : on && r.at != null ? Trip.look(r.pts, r.rc, r.at).deg : null; // จอดอยู่ GPS ไม่บอกทิศ ใช้ทิศของถนน
     if (deg !== null) { hd = deg; spin(); }
@@ -777,6 +800,7 @@ const ACT = {
   up(i) { [plan.stops[i - 1], plan.stops[i]] = [plan.stops[i], plan.stops[i - 1]]; reset(); },
   del(i) { plan.stops.splice(i, 1); reset(); },
   north() { map.setBearing(0); },
+  full() { const on = document.body.classList.toggle('full'); $('full').setAttribute('aria-pressed', on); $('full').innerHTML = on ? '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1d2420" stroke-width="2.4"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>' : FULL; scrollTo(0, 0); map.invalidateSize(); },
   clear() { if (!plan.origin && !plan.stops.length) return msg('แผนว่างอยู่แล้ว'); if (!confirm('ล้างจุดเริ่มและจุดแวะทั้งหมด แล้วเริ่มแผนใหม่?')) return;
     if (watch !== null) track(); // หยุดนำทางก่อน
     plan = { origin: null, stops: [], depart: plan.depart, buf: plan.buf }; routes = []; lastPts = null; live = false; want = ''; ways = null; pois = []; gPoi.clearLayers(); $('pois').innerHTML = '';
