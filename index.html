@@ -187,13 +187,28 @@ var Trip = (function () {
     return { lat: p[0], lon: p[1], deg: Math.round(Math.atan2((q[1] - p[1]) * Math.cos(p[0] * R), q[0] - p[0]) / R + 360) % 360 };
   }
 
+  // ค่าผ่านทางรถเก๋ง 4 ล้อ แบบคร่าวๆ จากข่าว กทพ./กรมทางหลวง ปี 64–67 · ponytail: ไม่มีตารางด่านจริง ราคาจริงขึ้นกับด่านขึ้น-ลง
+  const TOLL = [
+    ['มอเตอร์เวย์ 7', /(^|\/)7(\/|$)|กรุงเทพฯ-ชลบุรี|ชลบุรี-พัทยา|พัทยา-บ้านฉาง/, k => Math.min(130, 10 + 0.95 * k)], // ลาดกระบัง-พัทยา 105 · ถึงมาบตาพุด 130
+    ['โทลเวย์ดอนเมือง', /อุตราภิมุข|ดอนเมือง/, k => Math.min(110, Math.max(50, 3 * k))],
+    ['บูรพาวิถี', /บูรพาวิถี/, k => Math.min(80, Math.max(20, 1.3 * k))], // 20–80 ตามระยะ
+    ['มอเตอร์เวย์ 6', /(^|\/)6(\/|$)|บางปะอิน-นครราชสีมา/, k => 10 + 1.25 * k],
+    ['มอเตอร์เวย์ 9', /(^|\/)9(\/|$)|กาญจนาภิเษก/, () => 45],
+  ];
+  function tollSys(e) { const n = (e.names || []).join('/'), t = TOLL.find(x => x[1].test(n)); return t ? t[0] : /ทางพิเศษ|ทางด่วน|expressway/i.test(n) ? n.match(/(ทางพิเศษ|ทางด่วน)[^/]*/)?.[0] || 'ทางด่วน' : 'ทางเก็บเงินอื่น'; }
+  function tollCost(byKm) { // byKm = { ชื่อระบบ: กม. } → ช่วงราคาบาท
+    const parts = Object.entries(byKm).filter(([, k]) => k >= 0.8).map(([n, k]) => { const t = TOLL.find(x => x[0] === n); return { n, km: k, baht: Math.round(t ? t[2](k) : n === 'ทางเก็บเงินอื่น' ? Math.max(20, 1.2 * k) : 50) }; }); // ทางด่วนในเมืองเหมาครั้งละ 50
+    const sum = parts.reduce((s, p) => s + p.baht, 0);
+    return { sum, lo: Math.floor(sum * 0.8 / 10) * 10, hi: Math.ceil(sum * 1.15 / 10) * 10, parts };
+  }
   // edges: มี a,b = ช่วง กม. บนเส้นทาง · ways: Map(way_id → tags) หรือ null ถ้ายังโหลดไม่ได้
   function analyse(pts, edges, ways) {
     const km = { toll: 0, main: 0, second: 0, rural: 0 }, cond = { ok: 0, bad: 0, unknown: 0 };
     const raw = { bad: [], steep: [], ferry: [] }, roads = [];
-    let steepKm = 0;
+    let steepKm = 0; const tollKm = {};
     for (const e of edges) {
       const len = e.b - e.a, tags = ways && ways.get(e.way_id);
+      if (e.toll) { const s = tollSys(e); tollKm[s] = (tollKm[s] || 0) + len; }
       if (e.use === 'ferry') { raw.ferry.push([e.a, e.b]); continue; }
       const c = e.cls = classify(e, tags || {});
       km[c] += len;
@@ -208,7 +223,7 @@ var Trip = (function () {
     const add = (type, rs, min = 0) => merge(rs).forEach(([a, b]) => b - a >= min && warn.push({ type, a, b }));
     add('ferry', raw.ferry); add('bad', raw.bad); add('steep', raw.steep, 0.3); add('curvy', curvy);
     return {
-      km, cond, steepKm, curvyKm: curvy.reduce((s, r) => s + r[1] - r[0], 0),
+      km, cond, steepKm, fee: tollCost(tollKm), curvyKm: curvy.reduce((s, r) => s + r[1] - r[0], 0),
       roads: roads.filter(r => r.b - r.a >= 1), warn: warn.sort((x, y) => x.a - y.a),
     };
   }
@@ -295,7 +310,7 @@ var Trip = (function () {
     if (z > m.z) { m.z = z; return 'soon'; }
     return null;
   }
-  return { same, look, cue, clamp, steps, turn, stepInfo, project, navAt, CFG, CLASSES, dist, decode, cumKm, chunk, classify, condition, curvyRanges, merge, slice, analyse, schedule, latestDepart, cleanPlan, nearest, insertAt };
+  return { same, look, cue, clamp, steps, turn, stepInfo, project, navAt, CFG, CLASSES, dist, decode, cumKm, chunk, classify, condition, tollSys, tollCost, curvyRanges, merge, slice, analyse, schedule, latestDepart, cleanPlan, nearest, insertAt };
 })();
 </script>
 <script>
@@ -419,7 +434,7 @@ async function trace(r) {
   const pts = [], edges = [];
   for (const leg of r.legs) for (const part of Trip.chunk(leg)) {
     if (part.length < 2) continue;
-    const j = await valhalla('/trace_attributes', { shape: part.map(p => ({ lat: p[0], lon: p[1] })), costing: 'auto', shape_match: 'map_snap', filters: { action: 'include', attributes: ['edge.way_id', 'edge.names', 'edge.road_class', 'edge.use', 'edge.unpaved', 'edge.weighted_grade', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'] } });
+    const j = await valhalla('/trace_attributes', { shape: part.map(p => ({ lat: p[0], lon: p[1] })), costing: 'auto', shape_match: 'map_snap', filters: { action: 'include', attributes: ['edge.way_id', 'edge.names', 'edge.road_class', 'edge.use', 'edge.toll', 'edge.unpaved', 'edge.weighted_grade', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'] } });
     const off = pts.length; pts.push(...Trip.decode(j.shape));
     j.edges.forEach(e => edges.push({ ...e, i: e.begin_shape_index + off, k: e.end_shape_index + off }));
   }
@@ -508,6 +523,16 @@ const gNav = p => `https://www.google.com/maps/dir/?api=1&travelmode=driving&des
 
 // ---------- แสดงผล ----------
 const WARN = { ferry: ['ต้องลงเรือ/แพ', 'b'], bad: ['ลูกรังหรือขรุขระ', 'b'], steep: ['ทางชัน', 'w'], curvy: ['โค้งเยอะ', 'w'] };
+// ค่าผ่านทางคิดได้หลังวิเคราะห์ถนนเสร็จ (ต้องรู้ว่าช่วงไหนเก็บเงิน)
+const fee = x => !x.an ? 'มีค่าผ่านทาง กำลังคิดราคา' : x.an.fee.sum ? `ค่าผ่านทางราว ${x.an.fee.lo}–${x.an.fee.hi} บาท` : 'มีค่าผ่านทางช่วงสั้นๆ';
+function tollPick() {
+  const fast = a => a.reduce((m, x) => !m || x.sec < m.sec ? x : m, null), y = fast(routes.filter(x => x.toll)), n = fast(routes.filter(x => !x.toll));
+  if (!y || !n) return `<p class="mut">${y ? 'ทุกเส้นทางมีค่าผ่านทาง · ' + fee(y) : 'ทุกเส้นทางไม่เสียค่าผ่านทาง'}</p>`;
+  const on = routes[sel].toll, d = n.sec - y.sec;
+  return `<div class="row" style="gap:8px;margin-top:6px"><button class="card grow ${on ? 'on' : ''}" style="margin:0;flex:1" data-act="sel" data-i="${routes.indexOf(y)}" aria-pressed="${on}"><b>ทางเสียเงิน</b><br><span class="num">${hm(y.sec)}</span><br><span class="num" style="font-size:14px">${y.an ? (y.an.fee.sum ? `ราว ${y.an.fee.lo}–${y.an.fee.hi} บาท` : 'ค่าผ่านทางน้อย') : 'กำลังคิดราคา'}</span></button>
+  <button class="card grow ${on ? '' : 'on'}" style="margin:0;flex:1" data-act="sel" data-i="${routes.indexOf(n)}" aria-pressed="${!on}"><b>ไม่เสียค่าผ่านทาง</b><br><span class="num">${hm(n.sec)}</span><br><span class="num" style="font-size:14px">${d > 60 ? 'ช้ากว่า ' + hm(d) : d < -60 ? 'เร็วกว่า ' + hm(-d) : 'เวลาพอๆ กัน'} · 0 บาท</span></button></div>
+  <p class="mut" style="font-size:13px;margin:6px 0 0">ราคารถเก๋ง 4 ล้อ แบบคร่าวๆ ราคาจริงขึ้นกับด่านที่ขึ้น-ลง ดูป้ายหน้าด่าน</p>`;
+}
 function render() {
   save(); const r = routes[sel];
   const sch = r && Trip.schedule(plan.depart, r.legSec, plan.stops.map(s => s.stay), plan.buf);
@@ -528,8 +553,8 @@ function render() {
 
   const A = routes.filter(x => x.an), best = f => A.length > 1 && A.reduce((m, x) => f(x) < f(m) ? x : m);
   const fast = best(x => x.sec), big = best(x => -(x.an.km.main + x.an.km.toll) / x.len), easy = best(x => x.an.curvyKm + x.an.steepKm);
-  $('routes').innerHTML = routes.length ? '<h2>เส้นทางให้เลือก</h2>' + routes.map((x, i) => `<button class="card ${i === sel ? 'on' : ''} ${x.an || x.err ? '' : 'wait'}" data-act="sel" data-i="${i}" aria-pressed="${i === sel}"><div class="row"><b class="grow">${i === sel ? '◉' : '○'} ${x.label}</b><span class="num">${km(x.len)} กม. · ${hm(x.sec)}</span></div>
-    <div>${x.toll ? '<span class="mut">มีช่วงเก็บเงิน</span>' : '<span class="mut">ไม่เสียค่าผ่านทาง</span>'}${x === fast ? '<span class="tag">เร็วสุด</span>' : ''}${x === big ? '<span class="tag">ทางใหญ่มากสุด</span>' : ''}${x === easy ? '<span class="tag">โค้ง/ชันน้อยสุด</span>' : ''}</div>
+  $('routes').innerHTML = routes.length ? '<h2>เส้นทางให้เลือก</h2>' + tollPick() + routes.map((x, i) => `<button class="card ${i === sel ? 'on' : ''} ${x.an || x.err ? '' : 'wait'}" data-act="sel" data-i="${i}" aria-pressed="${i === sel}"><div class="row"><b class="grow">${i === sel ? '◉' : '○'} ${x.label}</b><span class="num">${km(x.len)} กม. · ${hm(x.sec)}</span></div>
+    <div>${x.toll ? `<b>${fee(x)}</b>` : '<span class="mut">ไม่เสียค่าผ่านทาง</span>'}${x === fast ? '<span class="tag">เร็วสุด</span>' : ''}${x === big ? '<span class="tag">ทางใหญ่มากสุด</span>' : ''}${x === easy ? '<span class="tag">โค้ง/ชันน้อยสุด</span>' : ''}</div>${x.an && x.an.fee.parts.length ? `<div class="mut num" style="font-size:13px">${x.an.fee.parts.map(p => `${esc(p.n)} ${km(p.km)} กม. ≈ ${p.baht} บ.`).join(' · ')}</div>` : ''}
     ${x.an ? `<div class="bar">${Object.keys(C).filter(k => x.an.km[k] > 0.05).map(k => `<i title="${C[k].label} ${km(x.an.km[k])} กม." style="flex:${x.an.km[k]};background:${C[k].color}"></i>`).join('')}</div><div class="lg num">${Object.keys(C).map(k => `<span><i style="background:${C[k].color}"></i>${C[k].label} ${km(x.an.km[k])}</span>`).join('')}</div>
     <div class="num" style="font-size:13px;margin-top:4px">โค้งเยอะ ${km(x.an.curvyKm)} · ชัน ${km(x.an.steepKm)} · <span class="${x.an.cond.bad > .1 ? 'b' : ''}">ลูกรัง/ขรุขระ ${ways || x.an.cond.bad > .1 ? 'ที่มีคนระบุ ' + km(x.an.cond.bad) : 'ยังไม่รู้'}</span>${ways ? ' กม.' : ''}<br><span class="mut">${ways ? `ผิวถนนมีคนยืนยัน ${km(x.an.cond.ok + x.an.cond.bad)} กม. · ไม่มีข้อมูล ${km(x.an.cond.unknown)} กม.` : waysErr ? 'โหลดข้อมูลผิวถนนไม่ได้' : 'รอข้อมูลผิวถนน'}</span></div>` : `<span class="mut">${x.err ? 'วิเคราะห์ถนนไม่สำเร็จ: ' + esc(x.err) : 'กำลังวิเคราะห์'}</span>`}</button>`).join('') + (waysErr ? '<button data-act="ways" style="margin-top:8px">ลองโหลดข้อมูลผิวถนนอีกครั้ง</button>' : '') : '<p class="mut">ยังไม่มีเส้นทาง ไปแท็บ "แผน" เลือกจุดเริ่มและปลายทาง แล้วกดหาเส้นทาง</p>';
   const open = !!document.querySelector('#detail details[open]'); // อ่านอยู่ไม่หุบเองตอนวาดใหม่
@@ -629,6 +654,8 @@ function setWhen(v) { if (calI < 0) plan.depart = v; else plan.stops[calI].by = 
 let follow = true;
 function free() { if (watch === null) return; follow = false; $('back').hidden = false; clearTimeout(backT); backT = setTimeout(ACT.back, 15000); } // ดูที่อื่นได้ 15 วิ แล้วกลับมาตามรถเอง
 map.on('dragstart', free);
+$('map').addEventListener('touchstart', e => { if (e.touches.length > 1) free(); }, { passive: true }); // สองนิ้วหมุน/ซูม ไม่มี dragstart → GPS ครั้งถัดไปดึงแผนที่กลับ
+$('map').addEventListener('wheel', free, { passive: true });
 function tab(k) {
   document.querySelectorAll('[data-tab]').forEach(x => { x.hidden = x.dataset.tab !== k; });
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === k));
