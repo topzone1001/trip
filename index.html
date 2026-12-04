@@ -389,18 +389,30 @@ $('q').onkeydown = e => {
   const b = !$('sugg').hidden && $('sugg').querySelector('button'), q = $('q').value.trim();
   if (b) b.click(); else if (q.length > 1) { clearTimeout(timer); search(q, true); }
 };
-// สำรองเมื่อ Photon ล่ม · Nominatim ห้ามใช้แบบพิมพ์ไปค้นไป จึงค้นเฉพาะตอนกด Enter
+// ระบบที่สอง: จับชื่อไทยกลางคำได้ (ส้มป่อย → บ้านส้มป่อย) · ห้ามใช้แบบพิมพ์ไปค้นไป จึงค้นเฉพาะตอนกด Enter/ปุ่มค้นละเอียด
 const nomi = async q => ({ features: (await getJson(`https://nominatim.openstreetmap.org/search?format=geojson&addressdetails=1&countrycodes=th&accept-language=th&limit=8&q=${encodeURIComponent(q)}`)).features.map(f => { const p = f.properties, a = p.address || {};
   return { geometry: f.geometry, properties: { name: p.name || p.display_name.split(',')[0], district: a.village || a.suburb || a.town || a.city_district, county: a.county || a.city, state: a.state || a.province, osm_value: p.type } }; }) });
-async function search(q, enter) {
+async function search(q, deep) { // deep = ผู้ใช้กด Enter/ปุ่มค้นละเอียด → Nominatim (กติกาเขาห้ามค้นขณะพิมพ์)
   q = q.replace(/ํ([่-๋]?)า/g, '$1ำ'); // แป้นมือถือบางรุ่นพิมพ์ ำ เป็น ํ+า → ค้นไม่เจอ
   const n = ++qn, g = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/); // พิกัด/ลิงก์ที่คัดลอกจาก Google Maps
   try {
-    const j = g ? { features: [{ properties: { name: `พิกัด ${(+g[1]).toFixed(5)}, ${(+g[2]).toFixed(5)}`, state: 'จาก Google Maps' }, geometry: { coordinates: [+g[2], +g[1]] } }] } : await getJson(`${PHOTON}/api/?lang=default&limit=8&bbox=97.3,5.6,105.7,20.5&q=${encodeURIComponent(q)}`).catch(e => { if (enter) return nomi(q); throw Object.assign(e, { message: 'ระบบค้นหาหลักไม่ตอบ กด Enter (ปุ่ม ไป บนแป้นมือถือ) เพื่อค้นด้วยระบบสำรอง' }); });
+    let fs, near = false;
+    if (g) fs = [{ properties: { name: `พิกัด ${(+g[1]).toFixed(5)}, ${(+g[2]).toFixed(5)}`, state: 'จาก Google Maps' }, geometry: { coordinates: [+g[2], +g[1]] } }];
+    else if (deep) { msg('กำลังค้นละเอียด'); fs = (await nomi(q)).features.filter(f => f.properties.name); }
+    else {
+      const get = x => getJson(`${PHOTON}/api/?lang=default&limit=8&bbox=97.3,5.6,105.7,20.5&q=${encodeURIComponent(x)}`).then(j => j.features.filter(f => f.properties.name));
+      fs = await get(q).catch(e => { throw Object.assign(e, { message: 'ระบบค้นหาหลักไม่ตอบ กด Enter (ปุ่ม ไป บนแป้นมือถือ) เพื่อค้นด้วยอีกระบบ' }); });
+      if (n !== qn) return;
+      if (!fs.length) { // ภาษาไทยไม่เว้นวรรค ระบบนี้เจอเฉพาะที่พิมพ์ตรงต้นชื่อ → ตัดคำ แล้วลองตัดคำหน้าออกทีละคำ เช่น สี่/แยก/ส้มป่อย → แยกส้มป่อย, ส้มป่อย
+        const w = [...new Intl.Segmenter('th', { granularity: 'word' }).segment(q)].filter(x => x.isWordLike).map(x => x.segment), seen = new Set();
+        const alt = w.slice(1).map((_, i) => w.slice(i + 1).join('')).filter(x => x.length > 1).slice(0, 3); // ไม่เกิน 3 คำขอ
+        fs = (await Promise.all(alt.map(x => get(x).catch(() => [])))).flat().filter(f => { const k = f.properties.name + f.geometry.coordinates; return !seen.has(k) && seen.add(k); }).slice(0, 10); near = fs.length > 0;
+      }
+    }
     if (n !== qn) return;
-    const fs = j.features.filter(f => f.properties.name);
-    $('sugg').innerHTML = fs.map((f, i) => `<li><button data-act="pick" data-i="${i}">${esc(f.properties.name)}<small>${esc([f.properties.district, f.properties.county, f.properties.state].filter(Boolean).join(' · '))} ${TYPES[f.properties.osm_value] ? `(${TYPES[f.properties.osm_value]})` : ''}</small></button></li>`).join('') + (g ? '' : `<li style="padding:8px">${fs.length ? 'ไม่ใช่ที่ต้องการ?' : 'ไม่พบ'} ลองภาษาอังกฤษ หรือ <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(q)}">หาใน Google Maps</a> แตะค้างที่จุดนั้น คัดลอกพิกัดมาวางในช่องนี้</li>`);
-    $('sugg').hidden = false; search.r = fs; unmsg('ค้นหาไม่สำเร็จ');
+    $('sugg').innerHTML = (near ? `<li style="padding:8px" class="mut">ไม่เจอ "${esc(q)}" ตรงๆ · ที่ใกล้เคียง (ดูจังหวัดก่อนเลือก):</li>` : deep ? '<li style="padding:8px" class="mut">ผลค้นละเอียด (อีกระบบ):</li>' : '') + fs.map((f, i) => `<li><button data-act="pick" data-i="${i}">${esc(f.properties.name)}<small>${esc([f.properties.district, f.properties.county, f.properties.state].filter(Boolean).join(' · '))} ${TYPES[f.properties.osm_value] ? `(${TYPES[f.properties.osm_value]})` : ''}</small></button></li>`).join('')
+      + (g ? '' : `<li style="padding:8px">${fs.length ? 'ไม่ใช่ที่ต้องการ?' : 'ไม่พบ'} ${deep ? '' : '<button class="lnk" data-act="deep">ค้นละเอียดด้วยอีกระบบ</button> หรือ '}<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(q)}">หาใน Google Maps</a> แตะค้างที่จุดนั้น คัดลอกพิกัดมาวางในช่องนี้</li>`);
+    $('sugg').hidden = false; search.r = fs; unmsg('ค้นหาไม่สำเร็จ'); unmsg('กำลังค้นละเอียด');
   } catch (e) { if (n === qn) msg('ค้นหาไม่สำเร็จ: ' + e.message); }
 }
 const toP = f => ({ name: f.properties.name, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], stay: 1 });
@@ -513,7 +525,7 @@ async function findPois(kind) {
     await Promise.all([1, 2].map(work)); // ยิงพร้อมกันแค่ 2 Photon เป็นบริการฟรี ยิงถี่โดนบล็อกชั่วคราว
     if (id !== pn) return;
     if (fail === sent) { $('pois').innerHTML = ''; return msg(`ค้นหา${label}ไม่สำเร็จ ลองกดอีกครั้ง`); }
-    if (!fail) poiCache.set(key, [found, 0]); fail = fail && `${fail}/${sent}`;
+    fail = fail && `${fail}/${sent}`; // ไม่เก็บผลระบบสำรอง กดอีกครั้งจะลองระบบหลัก (มีของในปั๊ม) ใหม่
   }
   const cum = along && Trip.cumKm(along);
   pois = [...found.values()].filter(f => f.properties.name || kind === 'fuel').map(f => {
@@ -524,8 +536,8 @@ async function findPois(kind) {
   if (along) pois.sort((a, b) => a.at - b.at);
   msg(fail ? `บางจุดค้นไม่สำเร็จ ${fail} กดอีกครั้งเพื่อหาเพิ่ม` : '');
   const c = centers[Math.floor(centers.length / 2)];
-  $('pois').innerHTML = `<p class="mut">พบ${label} ${pois.length} แห่ง${along ? ` ช่วง กม. ${km(off)}–${km(off + cum[cum.length - 1])} ห่างเส้นทางไม่เกิน ${lim} กม.` : (pois.length >= 200 ? ' (200 แห่งที่ใกล้สุด)' : ' ในรัศมี 10 กม.')} · ${kind === 'fuel' ? '<b class="w">ช่วงที่ไม่ขึ้น ไม่ได้แปลว่าไม่มีปั๊ม</b>' : 'ข้อมูลไทยไม่ครบ'} <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(label)}/@${c[0]},${c[1]},12z">ดูใน Google Maps</a></p><ul class="list card">${pois.map((p, i) => `<li class="row" data-p="${i}"><span class="grow"><button class="lnk" data-act="see" data-i="${i}">${esc(p.name)}</button><br><span class="mut num">${along ? `กม. ${km(p.at)} · ห่างทาง ${km(p.d)} กม.` : `ห่าง ${km(p.d)} กม.`}</span>${p.has ? `<br><span class="${p.has.length ? '' : 'mut'}" style="font-size:13.5px">${p.has.length ? 'ในปั๊ม: ' + esc(p.has.join(' · ')) : 'ไม่มีข้อมูลร้านในปั๊ม'}</span>` : ''}</span><a target="_blank" rel="noopener" href="${gSearch(p)}">ดูรูป รีวิว</a><button class="s" data-act="add" data-i="${i}">แวะ</button></li>`).join('') || '<li>ไม่พบในข้อมูล OSM</li>'}</ul>`;
-  syncAdd(); pics(id); gPoi.clearLayers(); pois.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(esc(p.name)).addTo(gPoi));
+  $('pois').innerHTML = `${kind === 'fuel' && pois.length && !pois[0].has ? '<p class="w"><b>ระบบข้อมูลหลักไม่ตอบ ใช้ระบบสำรองซึ่งไม่รู้ว่าในปั๊มมีอะไร</b> กด "ปั๊มน้ำมัน" อีกครั้งเพื่อลองใหม่</p>' : ''}<p class="mut">พบ${label} ${pois.length} แห่ง${along ? ` ช่วง กม. ${km(off)}–${km(off + cum[cum.length - 1])} ห่างเส้นทางไม่เกิน ${lim} กม.` : (pois.length >= 200 ? ' (200 แห่งที่ใกล้สุด)' : ' ในรัศมี 10 กม.')} · ${kind === 'fuel' ? '<b class="w">ช่วงที่ไม่ขึ้น ไม่ได้แปลว่าไม่มีปั๊ม</b>' : 'ข้อมูลไทยไม่ครบ'} <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(label)}/@${c[0]},${c[1]},12z">ดูใน Google Maps</a></p><ul class="list card">${pois.map((p, i) => `<li class="row" data-p="${i}"><span class="grow"><button class="lnk" data-act="see" data-i="${i}">${esc(p.name)}</button><br><span class="mut num">${along ? `กม. ${km(p.at)} · ห่างทาง ${km(p.d)} กม.` : `ห่าง ${km(p.d)} กม.`}</span>${p.has ? `<br><span class="${p.has.length ? '' : 'mut'}" style="font-size:13.5px">${p.has.length ? 'ในปั๊ม: ' + esc(p.has.join(' · ')) : 'ไม่มีข้อมูลร้านในปั๊ม'}</span>` : ''}</span><a target="_blank" rel="noopener" href="${gSearch(p)}">ดูรูป รีวิว</a><button class="s" data-act="add" data-i="${i}">แวะ</button></li>`).join('') || '<li>ไม่พบในข้อมูล OSM</li>'}</ul>`;
+  syncAdd(); pics(id); gPoi.clearLayers(); pois.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(esc(p.name) + (p.has && p.has.length ? '<br>' + esc(p.has.join(' · ')) : '')).addTo(gPoi));
   if (pois.length && watch === null) map.fitBounds(gPoi.getBounds(), { padding: [30, 30], maxZoom: 15 }); // ให้เห็นจุดที่เจอทุกจุด · กำลังนำทางอยู่ไม่ขยับแผนที่
 }
 // รูปฟรีมีน้อยมาก (ร้านอาหารแทบ 0%): ใช้เท่าที่มีจากแผนที่ หรือรูป/โลโก้แบรนด์จาก Wikidata ที่เหลือกด "ดูรูป รีวิว" ไป Google Maps
@@ -781,6 +793,7 @@ function track() {
 
 // ---------- ปุ่มทั้งหมด ----------
 const ACT = {
+  deep() { const q = $('q').value.trim(); if (q.length > 1) { clearTimeout(timer); search(q, true); } },
   pick(i) { const p = toP(search.r[i]), l = plan.stops[plan.stops.length - 1]; if ($('as').value === 'origin') plan.origin = p; else if (l && Trip.same(l, p)) { $('sugg').hidden = true; return msg(p.name + ' เป็นปลายทางอยู่แล้ว'); } else plan.stops.push(p); routes = []; lastPts = null; $('q').value = ''; $('sugg').hidden = true; $('as').value = 'stop'; reset(); map.setView([p.lat, p.lon], 11); },
   gps() { const here = () => { reset(); map.setView([me.lat, me.lon], 12); };
     if (watch !== null && me) { plan.origin = { ...me }; return here(); } // ติดตามอยู่ = รู้ตำแหน่งแล้ว ขอซ้ำตอนรถจอดนิ่งเบราว์เซอร์อาจไม่ตอบจนหมดเวลา
