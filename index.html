@@ -389,7 +389,7 @@ const valhalla = (p, b) => getJson(VALHALLA + p, { method: 'POST', body: JSON.st
 
 // ---------- ค้นหาสถานที่ ----------
 let timer, qn = 0;
-$('q').oninput = () => { clearTimeout(timer); qn++; const q = $('q').value.trim(); if (q.length < 2) return void ($('sugg').hidden = true); timer = setTimeout(() => search(q), 400); };
+$('q').oninput = () => { clearTimeout(timer); unmsg('เว็บอ่านสิ่งที่'); qn++; const q = $('q').value.trim(); if (q.length < 2) return void ($('sugg').hidden = true); timer = setTimeout(() => search(q), 400); };
 // lang=default = ชื่อท้องถิ่น (ไทย) ไม่งั้นเซิร์ฟเวอร์ตอบตามภาษาของเบราว์เซอร์
 const TYPES = { island: 'เกาะ', islet: 'เกาะ', beach: 'หาด', city: 'เมือง', town: 'เมือง', municipality: 'เทศบาล/ตำบล', village: 'หมู่บ้าน', hamlet: 'หมู่บ้าน', residential: 'ถนน/ย่านที่อยู่', attraction: 'ที่เที่ยว', viewpoint: 'จุดชมวิว', waterfall: 'น้ำตก', museum: 'พิพิธภัณฑ์', zoo: 'สวนสัตว์', national_park: 'อุทยานแห่งชาติ', peak: 'ยอดเขา', hotel: 'โรงแรม', guest_house: 'ที่พัก', resort: 'รีสอร์ต', restaurant: 'ร้านอาหาร', cafe: 'คาเฟ่', fuel: 'ปั๊มน้ำมัน', mall: 'ห้าง', place_of_worship: 'วัด/ศาสนสถาน', bus_station: 'สถานีรถ', bus_stop: 'ป้ายรถ', station: 'สถานีรถไฟ', halt: 'ที่หยุดรถไฟ', ferry_terminal: 'ท่าเรือ', pier: 'ท่าเรือ', parking: 'ที่จอดรถ', hospital: 'โรงพยาบาล', school: 'โรงเรียน' };
 $('q').onkeydown = e => {
@@ -652,13 +652,13 @@ function street(v) {
 }
 let svOff = false, svEl = null, svK = ''; try { svOff = localStorage.sv === '0'; } catch (e) { }
 function svIn(box, r, i) { // รูปถนนตรงจุดเลี้ยวท้ายป้าย · ใช้ element เดิมซ้ำ รูปไม่กระพริบตอน GPS อัปเดตทุกวินาที
-  const k = r.label + ':' + i; box.dataset.sv = svOff ? '' : k; if (svOff) return;
+  const k = r.label + ':' + i; box.dataset.sv = k; // ซ่อนรูปอยู่ → ยังขึ้นปุ่ม "แสดงรูปถนน" เฉพาะจุดที่มีรูป ให้เปิดกลับได้จากป้าย
   if (svK === k) { if (svEl) box.append(svEl); return; }
   svK = k; svEl = null; r.rc = r.rc || Trip.cumKm(r.pts);
   street(Trip.look(r.pts, r.rc, r.steps[i].a)).then(p => {
     if (!p || svK !== k) return;
     svEl = document.createElement('div'); svEl.className = 'svw';
-    svEl.innerHTML = `<img src="${esc(p.big)}" alt="ภาพถนนตรงจุดเลี้ยว" onerror="this.parentNode.remove()"><span>ภาพปี ${esc(p.y)} · KartaView</span><button class="s" data-act="sv">ซ่อนรูป</button>`;
+    svEl.innerHTML = svOff ? '<button class="s" data-act="sv" style="position:static">แสดงรูปถนน</button>' : `<img src="${esc(p.big)}" alt="ภาพถนนตรงจุดเลี้ยว" onerror="this.parentNode.remove()"><span>ภาพปี ${esc(p.y)} · KartaView</span><button class="s" data-act="sv">ซ่อนรูป</button>`;
     if (box.dataset.sv === k) box.append(svEl);
   });
 }
@@ -859,7 +859,9 @@ $('map').addEventListener('touchmove', e => { const t = e.touches[0]; if (e.touc
 ['touchend', 'touchcancel'].forEach(k => $('map').addEventListener(k, () => clearTimeout(hold), { passive: true }));
 const ACT = {
   sv() { svOff = !svOff; try { localStorage.sv = svOff ? '0' : '1'; } catch (e) { } if (svOff && svEl) svEl.remove(); svK = ''; renderSteps(); if (peek >= 0) showPeek(peek); else if (watch !== null && me) nav([me.lat, me.lon], 10); },
-  async paste() { try { const t = (await navigator.clipboard.readText()).trim(); if (!t) return msg('ยังไม่ได้คัดลอกอะไรมา'); $('q').value = t; clearTimeout(timer); search(t); } catch { msg('เบราว์เซอร์ไม่ให้อ่านคลิปบอร์ด กดค้างที่ช่องค้นหาแล้วเลือก "วาง" แทน'); } },
+  async paste() { let t = ''; try { t = (await navigator.clipboard.readText()).trim(); } catch { } // มือถือหลายเครื่องไม่ให้เว็บอ่านคลิปบอร์ด → ให้วางเองในช่อง
+    if (t) { $('q').value = t; clearTimeout(timer); return search(t); }
+    $('q').focus(); $('q').select(); msg('เว็บอ่านสิ่งที่คัดลอกไว้ไม่ได้ · แตะค้างในช่องค้นหาแล้วเลือก "วาง" หรือแตะพิกัดที่ขึ้นเหนือแป้นพิมพ์'); },
   deep() { const q = $('q').value.trim(); if (q.length > 1) { clearTimeout(timer); search(q, true); } },
   pick(i) { const p = toP(search.r[i]), l = plan.stops[plan.stops.length - 1]; if ($('as').value === 'origin') plan.origin = p; else if (l && Trip.same(l, p)) { $('sugg').hidden = true; return msg(p.name + ' เป็นปลายทางอยู่แล้ว'); } else plan.stops.push(p); routes = []; lastPts = null; $('q').value = ''; $('sugg').hidden = true; $('as').value = 'stop'; reset(); map.setView([p.lat, p.lon], 11); },
   gps() { const here = () => { reset(); map.setView([me.lat, me.lon], 12); };
