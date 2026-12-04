@@ -410,33 +410,38 @@ async function findRoutes(auto) {
   clearTimeout(autoT);
   if (!plan.origin || !plan.stops.length) return msg('ต้องมีจุดเริ่มและปลายทางอย่างน้อย 1 แห่ง');
   live = true; const id = ++run, pts = [plan.origin, ...plan.stops]; routes = []; sel = 0; ways = null; waysErr = false; render();
-  for (const [label, o] of VARIANTS) {
+  const order = [...VARIANTS].sort((a, b) => (b[0] === want) - (a[0] === want));
+  // ขอทั้ง 4 แบบพร้อมกัน (เดิมทีละแบบ รอรวมกัน) แล้วค่อยรับตามลำดับ
+  const got = order.map(([, o]) => valhalla('/route', { locations: pts.map(p => ({ lat: p.lat, lon: p.lon })), costing: 'auto', costing_options: { auto: o }, directions_type: 'maneuvers', units: 'kilometers' }).catch(e => ({ err: e })));
+  for (const [n, [label]] of order.entries()) {
     msg('กำลังหาเส้นทาง: ' + label);
     try {
-      const t = (await valhalla('/route', { locations: pts.map(p => ({ lat: p.lat, lon: p.lon })), costing: 'auto', costing_options: { auto: o }, directions_type: 'maneuvers', units: 'kilometers' })).trip;
+      const j = await got[n]; if (j.err) throw j.err; const t = j.trip;
       if (id !== run) return;
       const legs = t.legs.map(l => Trip.decode(l.shape));
       const dup = routes.some(r => Math.abs(r.len - t.summary.length) < 0.5 && r.toll === !!t.summary.has_toll);
-      if (!dup) routes.push({ label, legs, steps: Trip.steps(t.legs, legs), pts: legs.flat(), len: t.summary.length, sec: t.summary.time, legSec: t.legs.map(l => l.summary.time), toll: !!t.summary.has_toll, gaps: legs.map((l, i) => Trip.dist(l[l.length - 1], [plan.stops[i].lat, plan.stops[i].lon])) });
+      if (!dup) routes.push({ label, legs, steps: Trip.steps(t.legs, legs), pts: legs.flat(), len: t.summary.length, sec: t.summary.time, legSec: t.legs.map(l => l.summary.time), enc: t.legs.map(l => l.shape), legKm: t.legs.map(l => l.summary.length), toll: !!t.summary.has_toll, gaps: legs.map((l, i) => Trip.dist(l[l.length - 1], [plan.stops[i].lat, plan.stops[i].lon])) });
       if (!dup && label === want) sel = routes.length - 1;
-    } catch (e) { if (id !== run) return; if (!routes.length && label === 'แนะนำ') { return msg('หาเส้นทางไม่ได้: ' + (e.status === 400 ? 'ไม่พบถนนไปถึงจุดในแผน (ถ้าเป็นเกาะ ให้ตั้งปลายทางเป็นท่าเรือแทน)' : e.message)); } }
+    } catch (e) { if (id !== run) return; if (!routes.length && label === order[order.length - 1][0]) { return msg('หาเส้นทางไม่ได้: ' + (e.status === 400 ? 'ไม่พบถนนไปถึงจุดในแผน (ถ้าเป็นเกาะ ให้ตั้งปลายทางเป็นท่าเรือแทน)' : e.message)); } }
     render(); if (routes.length === 1 && watch !== null && me) nav([me.lat, me.lon], 10); // รถจอดนิ่ง GPS ไม่ส่งค่าใหม่ ป้ายต้องขึ้นเลย
     if (routes.length === 1 && auto !== true) tab('routes'); if (routes.length === 1 && watch === null) map.fitBounds(L.polyline(routes[0].pts).getBounds(), { padding: [30, 30] });
   }
-  for (const [i, r] of routes.entries()) {
-    msg(`กำลังวิเคราะห์ถนน ${i + 1}/${routes.length}`);
-    try { await trace(r); } catch (e) { r.err = e.message; }
-    if (id !== run) return; render();
-  }
+  // เส้นที่เลือกอยู่วิเคราะห์ก่อนให้เสร็จเร็วสุด แล้วเส้นที่เหลือพร้อมกัน (เซิร์ฟเวอร์ฟรีตอบเส้นละ 3–25 วิ รอทีละเส้นนานเกิน)
+  let done = 0; const one = async r => { try { await trace(r); } catch (e) { r.err = e.message; } if (id === run) { msg(`วิเคราะห์ถนนแล้ว ${++done}/${routes.length}`); render(); } };
+  msg(`กำลังวิเคราะห์ถนน 0/${routes.length}`); await one(routes[sel]); if (id !== run) return;
+  await Promise.all(routes.filter(x => !x.an && !x.err).map(one)); if (id !== run) return;
   saveRoutes(); loadWays(id);
 }
 async function trace(r) {
   const pts = [], edges = [];
-  for (const leg of r.legs) for (const part of Trip.chunk(leg)) {
-    if (part.length < 2) continue;
-    const j = await valhalla('/trace_attributes', { shape: part.map(p => ({ lat: p[0], lon: p[1] })), costing: 'auto', shape_match: 'map_snap', filters: { action: 'include', attributes: ['edge.way_id', 'edge.names', 'edge.road_class', 'edge.use', 'edge.toll', 'edge.unpaved', 'edge.weighted_grade', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'] } });
-    const off = pts.length; pts.push(...Trip.decode(j.shape));
-    j.edges.forEach(e => edges.push({ ...e, i: e.begin_shape_index + off, k: e.end_shape_index + off }));
+  const filters = { action: 'include', attributes: ['edge.way_id', 'edge.names', 'edge.road_class', 'edge.use', 'edge.toll', 'edge.unpaved', 'edge.weighted_grade', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'] };
+  const snap = (leg, m) => Trip.chunk(leg).filter(p => p.length > 1).map(p => ({ shape: p.map(q => ({ lat: q[0], lon: q[1] })), shape_match: m }));
+  for (const [li, leg] of r.legs.entries()) {
+    // เส้นที่ Valhalla ให้มาเอง ส่งกลับแบบ edge_walk = เดินตามถนนเดิม ไม่ต้องจับคู่ใหม่ · ช่วงเกิน 190 กม. ต้องหั่น (เซิร์ฟเวอร์รับไม่เกิน 200) · ล้มค่อยใช้ map_snap แบบเดิม
+    let parts = !r.enc ? snap(leg, 'map_snap') : r.legKm[li] < 190 ? [{ encoded_polyline: r.enc[li], shape_match: 'edge_walk' }] : snap(leg, 'edge_walk'), res = [];
+    try { for (const part of parts) res.push(await valhalla('/trace_attributes', { ...part, costing: 'auto', filters })); }
+    catch (e) { if (!r.enc) throw e; res = []; for (const part of snap(leg, 'map_snap')) res.push(await valhalla('/trace_attributes', { ...part, costing: 'auto', filters })); }
+    for (const j of res) { const off = pts.length; pts.push(...Trip.decode(j.shape)); j.edges.forEach(e => edges.push({ ...e, i: e.begin_shape_index + off, k: e.end_shape_index + off })); }
   }
   const cum = Trip.cumKm(pts);
   edges.forEach(e => { e.a = cum[e.i]; e.b = cum[e.k]; });
@@ -599,15 +604,23 @@ function mark(k, go) { // ไฮไลต์ขั้นปัจจุบัน
 }
 function nav(ll, acc) { // ป้ายนำทาง · คืน false ถ้ายังไม่มีเส้นทาง
   const r = routes[sel], box = peek < 0 ? $('sign') : document.createElement('div'); document.body.classList.toggle('nav', !!r);
-  if (!r) { box.hidden = true; return false; }
+  if (!r) { box.hidden = Date.now() - lastRe > 20000; return false; } // กำลังหาเส้นใหม่ ป้ายบอกไว้
   r.rc = r.rc || Trip.cumKm(r.pts);
   const p = Trip.project(r.pts, r.rc, ll, r.at); box.hidden = false;
-  if (p.d > Math.max(.15, acc / 500)) { if (!heard.off) { heard.off = true; say('ออกนอกเส้นทาง'); } box.className = 'sign off'; box.innerHTML = `<div class="top"><div><div class="t">ออกนอกเส้นทาง</div><div class="d num">${dkm(p.d)}</div></div></div><div class="f">กลับเข้าเส้นทาง หรือไปแท็บ "แผน" กด "เริ่มจากตำแหน่งฉัน" แล้วหาเส้นทางใหม่</div>`; return true; }
+  if (p.d > Math.max(.15, acc / 500)) { if (!heard.off) { heard.off = true; say('ออกนอกเส้นทาง'); } if (++offN >= 3 && me && Date.now() - lastRe > 30000) return reroute(), false; box.className = 'sign off'; box.innerHTML = `<div class="top"><div><div class="t">ออกนอกเส้นทาง</div><div class="d num">${dkm(p.d)}</div></div></div><div class="f">ถ้ายังไม่กลับเข้าเส้นทาง จะหาเส้นทางใหม่ให้เองในไม่กี่วินาที</div>`; return true; }
   r.at = p.km; const n = Trip.navAt(r.steps, p.km), cur = r.steps[n.k], nx = r.steps[n.next], [txt, a] = stepText(nx), stop = plan.stops[n.leg].name;
   box.className = 'sign';
   box.innerHTML = n.done || (n.legKm < .03 && n.next === r.steps.length - 1) ? `<div class="top"><span class="big">${arrow('x')}</span><div class="d">ถึงแล้ว ${esc(stop)}</div></div>`
     : `<div class="top"><span class="big">${arrow(a)}</span><div class="grow"><div class="d num">${dkm(n.km)}</div><div class="t">${esc(txt)} ${road(nx.n)}</div>${sign(nx) ? `<div>${sign(nx)}</div>` : ''}</div></div><div class="f num">ตอนนี้อยู่ ${road(cur.n) || 'ถนนไม่มีชื่อ'}<br>ถึง ${esc(stop)} อีก ${dkm(n.legKm)} · ราว ${hhmm(new Date(Date.now() + n.sec * 1000 * (1 + plan.buf / 100)))}</div>`;
-  heard.off = false; speakNav(n, r); mark(n.k, true); return true;
+  heard.off = false; offN = 0; speakNav(n, r); mark(n.k, true); return true;
+}
+let offN = 0, lastRe = 0;
+function reroute() { // เริ่มใหม่จากตรงที่รถอยู่ จุดแวะที่ผ่านมาแล้วตัดออก · ใช้แบบเส้นทางเดิม (เสียเงิน/ไม่เสีย) ที่เลือกไว้
+  const r = routes[sel]; offN = 0; lastRe = Date.now(); heard = {};
+  if (r && r.at != null) plan.stops.splice(0, Trip.navAt(r.steps, r.at).leg);
+  plan.origin = { name: 'ตำแหน่งฉัน', lat: me.lat, lon: me.lon }; want = r ? r.label : want;
+  say('กำลังหาเส้นทางใหม่'); const box = $('sign'); box.hidden = false; box.className = 'sign off'; box.innerHTML = '<div class="top"><div class="t">กำลังหาเส้นทางใหม่จากตรงนี้…</div></div>';
+  findRoutes(true);
 }
 function showPeek(i) { // ป้ายของขั้นที่แตะ สีเข้มให้ต่างจากป้ายนำทางจริง
   const r = routes[sel], s = r.steps[i], [txt, a] = stepText(s), len = s.b - s.a, rd = sayRoad(s.n), box = $('sign');
@@ -667,8 +680,13 @@ function draw() {
   if (r) {
     L.polyline(r.pts, { color: '#1d2420', weight: 10, opacity: .85 }).addTo(gRoute);
     if (r.an) {
-      r.edges.forEach(e => e.cls && L.polyline(r.tp.slice(e.i, e.k + 1), { color: C[e.cls].color, weight: C[e.cls].w, interactive: false }).addTo(gRoute));
-      r.an.warn.forEach(w => L.polyline(Trip.slice(r.tp, r.cum, w.a, w.b), { color: WARN[w.type][1] === 'b' ? '#b3261e' : '#fff', weight: 3, dashArray: '2 8' }).bindTooltip(WARN[w.type][0]).addTo(gRoute));
+      // รวมช่วงถนนสีเดียวกันเป็นเส้นเดียว (เดิมช่วงละเส้น ~700 เส้น มือถือวาดใหม่ทุกครั้งที่หมุน/เลื่อนไม่ทัน เส้นเลยสั่น)
+      const by = {}, wb = {}; let last = null;
+      r.edges.forEach(e => { if (!e.cls) return void (last = null); const seg = r.tp.slice(e.i, e.k + 1);
+        if (last && last.cls === e.cls && last.k === e.i) last.line.push(...seg.slice(1)); else (by[e.cls] = by[e.cls] || []).push((last = { cls: e.cls, line: seg }).line); last.k = e.k; });
+      Object.entries(by).forEach(([c, ls]) => L.polyline(ls, { color: C[c].color, weight: C[c].w, interactive: false }).addTo(gRoute));
+      r.an.warn.forEach(w => (wb[w.type] = wb[w.type] || []).push(Trip.slice(r.tp, r.cum, w.a, w.b)));
+      Object.entries(wb).forEach(([t, ls]) => L.polyline(ls, { color: WARN[t][1] === 'b' ? '#b3261e' : '#fff', weight: 3, dashArray: '2 8' }).bindTooltip(WARN[t][0]).addTo(gRoute));
     }
   }
   if (plan.origin) L.marker([plan.origin.lat, plan.origin.lon], { icon: pin('A', '#1d2420') }).bindTooltip(esc(plan.origin.name)).addTo(gStop);
