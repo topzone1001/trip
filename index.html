@@ -95,6 +95,7 @@ a{color:var(--acc)}
   <section data-tab="near">
   <h2>หาของใกล้ๆ</h2>
   <label>ใกล้<br><select id="near" style="width:100%"></select></label>
+  <label id="spanL">ค้นตามเส้นทางไปข้างหน้า<br><select id="span" style="width:100%"><option value="50">50 กม.</option><option value="100" selected>100 กม. (เร็ว)</option><option value="200">200 กม.</option><option value="0">ทั้งเส้นทาง (ช้า)</option></select></label>
   <div class="row" style="margin-top:8px"><button class="grow" data-act="poi" data-k="food">ร้านอาหาร</button><button class="grow" data-act="poi" data-k="fuel">ปั๊มน้ำมัน</button><button class="grow" data-act="poi" data-k="see">ที่เที่ยว</button></div>
   <div id="pois"></div></section>
 </main>
@@ -392,12 +393,12 @@ const nomi = async q => ({ features: (await getJson(`https://nominatim.openstree
   return { geometry: f.geometry, properties: { name: p.name || p.display_name.split(',')[0], district: a.village || a.suburb || a.town || a.city_district, county: a.county || a.city, state: a.state || a.province, osm_value: p.type } }; }) });
 async function search(q, enter) {
   q = q.replace(/ํ([่-๋]?)า/g, '$1ำ'); // แป้นมือถือบางรุ่นพิมพ์ ำ เป็น ํ+า → ค้นไม่เจอ
-  const n = ++qn;
+  const n = ++qn, g = q.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || q.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/); // พิกัด/ลิงก์ที่คัดลอกจาก Google Maps
   try {
-    const j = await getJson(`${PHOTON}/api/?lang=default&limit=8&bbox=97.3,5.6,105.7,20.5&q=${encodeURIComponent(q)}`).catch(e => { if (enter) return nomi(q); throw Object.assign(e, { message: 'ระบบค้นหาหลักไม่ตอบ กด Enter (ปุ่ม ไป บนแป้นมือถือ) เพื่อค้นด้วยระบบสำรอง' }); });
+    const j = g ? { features: [{ properties: { name: `พิกัด ${(+g[1]).toFixed(5)}, ${(+g[2]).toFixed(5)}`, state: 'จาก Google Maps' }, geometry: { coordinates: [+g[2], +g[1]] } }] } : await getJson(`${PHOTON}/api/?lang=default&limit=8&bbox=97.3,5.6,105.7,20.5&q=${encodeURIComponent(q)}`).catch(e => { if (enter) return nomi(q); throw Object.assign(e, { message: 'ระบบค้นหาหลักไม่ตอบ กด Enter (ปุ่ม ไป บนแป้นมือถือ) เพื่อค้นด้วยระบบสำรอง' }); });
     if (n !== qn) return;
     const fs = j.features.filter(f => f.properties.name);
-    $('sugg').innerHTML = fs.map((f, i) => `<li><button data-act="pick" data-i="${i}">${esc(f.properties.name)}<small>${esc([f.properties.district, f.properties.county, f.properties.state].filter(Boolean).join(' · '))} ${TYPES[f.properties.osm_value] ? `(${TYPES[f.properties.osm_value]})` : ''}</small></button></li>`).join('') || '<li style="padding:8px">ไม่พบ ลองสะกดแบบอื่นหรือภาษาอังกฤษ</li>';
+    $('sugg').innerHTML = fs.map((f, i) => `<li><button data-act="pick" data-i="${i}">${esc(f.properties.name)}<small>${esc([f.properties.district, f.properties.county, f.properties.state].filter(Boolean).join(' · '))} ${TYPES[f.properties.osm_value] ? `(${TYPES[f.properties.osm_value]})` : ''}</small></button></li>`).join('') + (g ? '' : `<li style="padding:8px">${fs.length ? 'ไม่ใช่ที่ต้องการ?' : 'ไม่พบ'} ลองภาษาอังกฤษ หรือ <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(q)}">หาใน Google Maps</a> แตะค้างที่จุดนั้น คัดลอกพิกัดมาวางในช่องนี้</li>`);
     $('sugg').hidden = false; search.r = fs; unmsg('ค้นหาไม่สำเร็จ');
   } catch (e) { if (n === qn) msg('ค้นหาไม่สำเร็จ: ' + e.message); }
 }
@@ -481,11 +482,12 @@ async function overpassPois(tags, line, c, km) { // คืน feature แบบ�
 }
 async function findPois(kind) {
   const id = ++pn;
-  const [label, tags, color] = KINDS[kind], at = $('near').value, r = routes[sel], lim = kind === 'fuel' ? 5 : 2; let centers, rad = 10, along = null;
+  const [label, tags, color] = KINDS[kind], at = $('near').value, r = routes[sel], lim = kind === 'fuel' ? 5 : 2; let centers, rad = 10, along = null, off = 0;
   if (at === 'route') {
     if (!r) return msg('ต้องหาเส้นทางก่อน');
     // วงค้นเรียงชิดเส้นทาง (ไม่ใช่วงใหญ่ห่างๆ) เพราะ Photon ให้ไม่เกิน 50 แห่งต่อครั้ง เอาที่ใกล้จุดกลางก่อน
-    along = r.pts; const cum = Trip.cumKm(along), tot = cum[cum.length - 1], step = Math.max(lim * 2.5, tot / 40); centers = []; rad = Math.hypot(step / 2, lim) + 0.3;
+    const all = Trip.cumKm(r.pts), a0 = watch !== null && r.at != null ? r.at : 0, span = +$('span').value || Infinity; // ไม่ต้องค้นทั้งเส้น ค้นจากตรงที่อยู่ไปข้างหน้าแค่ที่เลือก (ค่าเริ่ม 100 กม.)
+    along = r.pts.filter((q, i) => all[i] >= a0 - 1 && all[i] <= a0 + span); off = all[r.pts.indexOf(along[0])]; const cum = Trip.cumKm(along), tot = cum[cum.length - 1], step = Math.max(lim * 2.5, tot / 40); centers = []; rad = Math.hypot(step / 2, lim) + 0.3;
     for (let d = step / 2; d < tot; d += step) centers.push(along[cum.findIndex(c => c >= d)]);
   } else { const p = at === 'me' ? me : at === 'origin' ? plan.origin : plan.stops[+at]; if (!p) return msg(at === 'me' ? 'กด "ติดตามตำแหน่ง" ก่อน' : 'ยังไม่มีจุดนี้ในแผน'); centers = [[p.lat, p.lon]]; }
   pois = []; gPoi.clearLayers(); $('pois').innerHTML = `<p class="mut">กำลังหา${label}…</p>`; // ไม่ให้จุดของปุ่มก่อนค้างอยู่
@@ -511,12 +513,13 @@ async function findPois(kind) {
   const cum = along && Trip.cumKm(along);
   pois = [...found.values()].filter(f => f.properties.name || kind === 'fuel').map(f => {
     const p = { ...toP(f), stay: kind === 'fuel' ? 0.25 : 1 }; p.name = p.name || 'ปั๊มน้ำมัน (ไม่ระบุชื่อ)';
-    if (along) { const n = Trip.nearest(along, [p.lat, p.lon]); p.d = n.d; p.at = cum[n.i]; } else p.d = Trip.dist(centers[0], [p.lat, p.lon]);
+    if (along) { const n = Trip.nearest(along, [p.lat, p.lon]); p.d = n.d; p.at = off + cum[n.i]; } else p.d = Trip.dist(centers[0], [p.lat, p.lon]);
     return p;
-  }).filter(p => !along || p.d <= lim).sort((a, b) => along ? a.at - b.at : a.d - b.d).slice(0, along ? 1000 : 200);
+  }).filter(p => !along || p.d <= lim).sort((a, b) => a.d - b.d).slice(0, along ? 1000 : 200); // เมืองใหญ่เจอเกินพัน เก็บที่ชิดทางสุดให้กระจายทั้งช่วง ไม่ใช่แค่ต้นทาง
+  if (along) pois.sort((a, b) => a.at - b.at);
   msg(fail ? `บางจุดค้นไม่สำเร็จ ${fail} กดอีกครั้งเพื่อหาเพิ่ม` : '');
   const c = centers[Math.floor(centers.length / 2)];
-  $('pois').innerHTML = `<p class="mut">พบ${label} ${pois.length} แห่ง${along ? ` ห่างเส้นทางไม่เกิน ${lim} กม.` : (pois.length >= 200 ? ' (200 แห่งที่ใกล้สุด)' : ' ในรัศมี 10 กม.')} · ${kind === 'fuel' ? '<b class="w">ช่วงที่ไม่ขึ้น ไม่ได้แปลว่าไม่มีปั๊ม</b>' : 'ข้อมูลไทยไม่ครบ'} <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(label)}/@${c[0]},${c[1]},12z">ดูใน Google Maps</a></p><ul class="list card">${pois.map((p, i) => `<li class="row"><span class="grow"><button class="lnk" data-act="see" data-i="${i}">${esc(p.name)}</button><br><span class="mut num">${along ? `กม. ${km(p.at)} · ห่างทาง ${km(p.d)} กม.` : `ห่าง ${km(p.d)} กม.`}</span></span><a target="_blank" rel="noopener" href="${gSearch(p)}">รีวิว</a><button class="s" data-act="add" data-i="${i}">แวะ</button></li>`).join('') || '<li>ไม่พบในข้อมูล OSM</li>'}</ul>`;
+  $('pois').innerHTML = `<p class="mut">พบ${label} ${pois.length} แห่ง${along ? ` ช่วง กม. ${km(off)}–${km(off + cum[cum.length - 1])} ห่างเส้นทางไม่เกิน ${lim} กม.` : (pois.length >= 200 ? ' (200 แห่งที่ใกล้สุด)' : ' ในรัศมี 10 กม.')} · ${kind === 'fuel' ? '<b class="w">ช่วงที่ไม่ขึ้น ไม่ได้แปลว่าไม่มีปั๊ม</b>' : 'ข้อมูลไทยไม่ครบ'} <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(label)}/@${c[0]},${c[1]},12z">ดูใน Google Maps</a></p><ul class="list card">${pois.map((p, i) => `<li class="row"><span class="grow"><button class="lnk" data-act="see" data-i="${i}">${esc(p.name)}</button><br><span class="mut num">${along ? `กม. ${km(p.at)} · ห่างทาง ${km(p.d)} กม.` : `ห่าง ${km(p.d)} กม.`}</span></span><a target="_blank" rel="noopener" href="${gSearch(p)}">รีวิว</a><button class="s" data-act="add" data-i="${i}">แวะ</button></li>`).join('') || '<li>ไม่พบในข้อมูล OSM</li>'}</ul>`;
   syncAdd(); gPoi.clearLayers(); pois.forEach(p => L.circleMarker([p.lat, p.lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(esc(p.name)).addTo(gPoi));
   if (pois.length && watch === null) map.fitBounds(gPoi.getBounds(), { padding: [30, 30], maxZoom: 15 }); // ให้เห็นจุดที่เจอทุกจุด · กำลังนำทางอยู่ไม่ขยับแผนที่
 }
@@ -553,8 +556,9 @@ function render() {
   $('bufT').textContent = (plan.buf ? `เผื่อ ${plan.buf}% = ${r ? '' : 'ถ้า'}ขับ ${hm(drive)} บวกอีก ${hm(pad)} คิดเป็น ${hm(drive + pad)}` : 'ไม่ได้เผื่อ คิดเหมือนถนนโล่ง') + ' · เว็บไม่รู้รถติดจริง · ไม่มีผลต่อเส้นทาง';
   $('past').hidden = new Date(plan.depart) > Date.now() - 36e5;
   const keep = $('near').value;
-  $('near').innerHTML = [['route', 'ตลอดเส้นทางที่เลือก'], ...plan.stops.map((s, i) => [i, s.name]).reverse(), ['origin', 'จุดเริ่ม'], ['me', 'ตำแหน่งฉันตอนนี้']].map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
+  $('near').innerHTML = [['route', 'ตามเส้นทางที่เลือก'], ...plan.stops.map((s, i) => [i, s.name]).reverse(), ['origin', 'จุดเริ่ม'], ['me', 'ตำแหน่งฉันตอนนี้']].map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
   if ([...$('near').options].some(o => o.value === keep)) $('near').value = keep;
+  $('spanL').hidden = $('near').value !== 'route';
 
   const A = routes.filter(x => x.an), best = f => A.length > 1 && A.reduce((m, x) => f(x) < f(m) ? x : m);
   const fast = best(x => x.sec), big = best(x => -(x.an.km.main + x.an.km.toll) / x.len), easy = best(x => x.an.curvyKm + x.an.steepKm);
@@ -667,8 +671,12 @@ function setWhen(v) { if (calI < 0) plan.depart = v; else plan.stops[calI].by = 
 let follow = true;
 function free() { if (watch === null) return; follow = false; $('back').hidden = false; clearTimeout(backT); backT = setTimeout(ACT.back, 15000); } // ดูที่อื่นได้ 15 วิ แล้วกลับมาตามรถเอง
 map.on('dragstart', free);
-$('map').addEventListener('touchstart', e => { if (e.touches.length > 1) free(); }, { passive: true }); // สองนิ้วหมุน/ซูม ไม่มี dragstart → GPS ครั้งถัดไปดึงแผนที่กลับ
+let pinch = false; // ตามรถอยู่: สองนิ้วซูม/หมุนรอบกลางจอ (= ตำแหน่งฉัน) เส้นทางไม่เลื่อนหนี ไม่ต้องปล่อยการตาม · ไม่ได้ตาม: ซูมตรงนิ้วตามปกติ
+document.addEventListener('touchstart', e => { if (e.touches.length < 2) return; pinch = true; const c = watch !== null && follow; map.options.touchZoom = c ? 'center' : true; if (!c) free(); }, { capture: true, passive: true }); // capture = ตั้งค่าก่อน Leaflet อ่าน
+document.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = false; }, { passive: true });
+document.addEventListener('touchcancel', () => { pinch = false; }, { passive: true });
 $('map').addEventListener('wheel', free, { passive: true });
+$('near').onchange = () => { $('spanL').hidden = $('near').value !== 'route'; };
 function tab(k) {
   document.querySelectorAll('[data-tab]').forEach(x => { x.hidden = x.dataset.tab !== k; });
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === k));
@@ -742,7 +750,7 @@ function track() {
     const on = nav(ll, p.coords.accuracy); if (first) map.invalidateSize();
     const r = routes[sel], h = p.coords.heading, deg = h >= 0 && h !== null && p.coords.speed !== 0 ? h : on && r.at != null ? Trip.look(r.pts, r.rc, r.at).deg : null; // จอดอยู่ GPS ไม่บอกทิศ ใช้ทิศของถนน
     if (deg !== null) { hd = deg; spin(); }
-    if (follow) map.setView(ll, first ? (on ? 16 : 14) : map.getZoom()); first = false;
+    if (follow && !pinch) map.setView(ll, first ? (on ? 16 : 14) : map.getZoom()); first = false;
     msg(`GPS แม่นยำ ±${Math.round(p.coords.accuracy)} ม.${lock ? '' : ' · จออาจดับเอง'}${on && !mute && (!tts || noThai) ? ' · เครื่องนี้ไม่มีเสียงไทย' : ''}`);
   }, e => { if (e.code === 1 && watch !== null) track(); gpsErr(e); if (first || e.code === 1) gateErr(e); }, { enableHighAccuracy: true, maximumAge: 5000 });
   keepOn(); renderSteps();
